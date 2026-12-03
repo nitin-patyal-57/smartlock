@@ -7,6 +7,7 @@ import {
   Battery,
   Activity,
   Bell,
+  CloudUpload,
   BarChart3,
   Settings,
   Sun,
@@ -32,6 +33,7 @@ const navItems = [
   { to: '/battery-history', icon: Battery, label: 'Battery History' },
   { to: '/lock-activity', icon: Activity, label: 'Lock Activity' },
   { to: '/alerts', icon: Bell, label: 'Alerts' },
+  { to: '/ota', icon: CloudUpload, label: 'OTA Updates' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ]
 

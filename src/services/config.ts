@@ -18,4 +18,14 @@ export const config = {
     }
     return 'ws://localhost:3001/ws'
   },
+  get apiBaseUrl(): string {
+    if (typeof window !== 'undefined') {
+      const h = window.location.hostname
+      const p = window.location.port
+      if ((h === 'localhost' || h === '127.0.0.1') && p === '5173') {
+        return 'http://localhost:3001'
+      }
+    }
+    return ''
+  },
 }

@@ -17,6 +17,7 @@ const LocationHistoryPage = lazy(() => import('@/pages/LocationHistoryPage'))
 const BatteryHistoryPage = lazy(() => import('@/pages/BatteryHistoryPage'))
 const LockActivityPage = lazy(() => import('@/pages/LockActivityPage'))
 const AlertsPage = lazy(() => import('@/pages/AlertsPage'))
+const OtaUpdatesPage = lazy(() => import('@/pages/OtaUpdatesPage'))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'))
 
 export default function App() {
@@ -49,6 +50,7 @@ export default function App() {
                     <Route path="/battery-history" element={<BatteryHistoryPage />} />
                     <Route path="/lock-activity" element={<LockActivityPage />} />
                     <Route path="/alerts" element={<AlertsPage />} />
+                    <Route path="/ota" element={<OtaUpdatesPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
                   </Route>
 

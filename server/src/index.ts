@@ -7,6 +7,7 @@ import { WebSocketServer } from 'ws'
 import { initDatabase } from './services/database'
 import { broadcast, addClient } from './services/websocket'
 import { initMqttService, getMqttStatus } from './services/mqttService'
+import { otaRouter } from './routes/otaRoutes'
 
 const app = express()
 const server = createServer(app)
@@ -18,6 +19,10 @@ app.use(cors({
   origin: true, // Allow all origins (Render, Vercel, localhost, etc.)
   credentials: true
 }))
+app.use(express.json({ limit: '1mb' }))
+
+// OTA / DFOTA API routes
+app.use('/api/ota', otaRouter)
 
 // Serve static frontend assets from public/
 const publicDir = path.join(__dirname, '../public')

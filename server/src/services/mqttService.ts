@@ -8,6 +8,7 @@ import {
   recordActivityTransitions,
   recordAlertTransitions,
 } from './deviceStore'
+import { applyOtaAck } from './otaStore'
 
 const AWS_IOT_ENDPOINT = process.env.MQTT_BROKER_URL || 'mqtts://avj249ldc7joq-ats.iot.ap-south-1.amazonaws.com:8883'
 
@@ -19,7 +20,15 @@ const deviceTopics = (imei: string) => [
   `soundbox_dev/${imei}/metrics`,
   `soundbox_dev/${imei}/ack`,
   `soundbox_dev/${imei}/lock/ack`,
+  `soundbox_dev/${imei}/ota/ack`,
+  `soundbox_dev/${imei}/command/ack`,
   `soundbox_dev/${imei}/status`,
+  `soundbox_dev/${imei}/response`,
+  `${imei}/ack`,
+  `${imei}/ota/ack`,
+  `${imei}/command/ack`,
+  `${imei}/status`,
+  `${imei}/response`,
 ]
 
 // Legacy / diagnostic GNSS tool topics
@@ -318,8 +327,8 @@ function parseSoundboxMetrics(json: any, imei: string, now: string, existingDev?
       imei,
       modelId: dev.model_id || 'GW1NS-4',
       serialNumber: dev.serial_no || `SN-${imei.slice(-6)}`,
-      appVersion: dev.app_v || 'WM_BP_2.0.8',
-      sdkVersion: dev.sdk_v || 'WM_SDK_C_260702',
+      appVersion: dev.app_v || existingDev?.device?.appVersion || 'WM_BP_2.0.8',
+      sdkVersion: dev.sdk_v || existingDev?.device?.sdkVersion || 'WM_SDK_C_260702',
       hardwareVersion: dev.hw_v || '',
       bootReason: dev.boot_reason || '',
       uptime: parseNum(dev.uptime_sec, 0)
@@ -453,7 +462,7 @@ function parseSoundboxMetrics(json: any, imei: string, now: string, existingDev?
 /**
  * Handle incoming telemetry from MQTT. Only registered locks are accepted.
  */
-function handleMqttMessage(topic: string, messageBuffer: Buffer) {
+export function handleMqttMessage(topic: string, messageBuffer: Buffer) {
   try {
     const rawPayload = messageBuffer.toString('utf-8').trim()
     const now = new Date().toISOString()
@@ -520,12 +529,85 @@ function handleMqttMessage(topic: string, messageBuffer: Buffer) {
       return
     }
 
-    // 2a. Acks: soundbox_dev/{imei}/ack (and fallback soundbox_dev/{imei}/lock/ack)
-    const ackMatch = topic.match(/^soundbox_dev\/([^/]+)\/(?:lock\/)?ack$/)
-    if (ackMatch) {
-      const imei = ackMatch[1]
+    // 2. Acks & Status & Response topics (SmartLock + generic OTA ACK topics)
+    const msgMatch = topic.match(/^(?:soundbox_dev\/)?([^/]+)\/(ack|lock\/ack|ota\/ack|command\/ack|status|response)$/)
+    if (msgMatch) {
+      const imei = msgMatch[1]
+      const channel = msgMatch[2]
       try {
         const ack = JSON.parse(rawPayload)
+        const isAckChannel = channel === 'ack' || channel === 'ota/ack' || channel === 'command/ack' || channel === 'lock/ack'
+        const rawStatus = ack?.status ?? ack?.ota_status ?? ack?.otaStatus ?? ack?.state ?? ack?.result
+        const hasRecognizedStatus = typeof rawStatus === 'string' && rawStatus.trim().length > 0
+
+        // Handle retained/live online status payloads on /status
+        if (channel === 'status' && typeof ack?.online === 'boolean' && !hasRecognizedStatus && !ack?.ota_type && !ack?.otaType && !ack?.jobId && !ack?.job_id) {
+          console.log(`[MQTT SmartLock Status] ${imei}:`, ack)
+          const existingRow = db.prepare('SELECT * FROM devices WHERE deviceId = ?').get(imei) as any
+          if (existingRow) {
+            const dev = JSON.parse(existingRow.data)
+            const isOnline = ack.online === true
+            dev.status = isOnline ? (dev.power?.isLowBattery ? 'warning' : 'online') : 'offline'
+            if (isOnline) {
+              dev.lastSeen = now
+            }
+            db.prepare('UPDATE devices SET status = ?, lastSeen = ?, data = ?, updatedAt = ? WHERE deviceId = ?')
+              .run(dev.status, dev.lastSeen || now, JSON.stringify(dev), now, imei)
+            if (broadcastFn) {
+              broadcastFn('device_update', { deviceId: imei, data: getDevice(imei) ?? dev, timestamp: now })
+            }
+          }
+          return
+        }
+
+        // Ignore echoed downlink payloads or non-ACK messages that lack a recognized status field
+        if (ack?.url_address !== undefined && !hasRecognizedStatus) {
+          return
+        }
+        if (!isAckChannel && !hasRecognizedStatus) {
+          return
+        }
+
+        // Check if this is a Lock/Unlock command confirmation
+        const cmdUpper = String(ack?.command || '').toUpperCase()
+        const isLockCmdAck =
+          (cmdUpper === 'LOCK' || cmdUpper === 'UNLOCK') &&
+          !ack?.ota_type &&
+          !ack?.otaType &&
+          !ack?.jobId &&
+          !ack?.job_id
+
+        // Check if this is a legacy relay/led/status ack
+        const isLegacyDeviceAck =
+          Boolean(ack?.cmd && ['relay', 'led', 'status'].includes(String(ack.cmd).toLowerCase())) &&
+          !ack?.ota_type &&
+          !ack?.otaType &&
+          !ack?.jobId &&
+          !ack?.job_id
+
+        // Handle OTA / DFOTA ACK when recognized status is present and it's not a lock/relay/led command ACK
+        if (hasRecognizedStatus && !isLockCmdAck && !isLegacyDeviceAck) {
+          const otaResult = applyOtaAck(imei, ack, now)
+          if (otaResult) {
+            console.log(`[MQTT OTA Ack] ${imei} -> ${otaResult.job.id} (${otaResult.job.status})`, ack)
+            if (otaResult.updatedDevice && broadcastFn) {
+              broadcastFn('device_update', {
+                deviceId: otaResult.job.deviceId,
+                data: otaResult.updatedDevice,
+                timestamp: now,
+              })
+            }
+            if (broadcastFn) {
+              broadcastFn('ota_ack', otaResult.job)
+            }
+            return
+          }
+        }
+
+        if (!isAckChannel) {
+          return
+        }
+
         console.log(`[MQTT SmartLock Ack] ${imei}:`, ack)
 
         const existingRow = db.prepare('SELECT * FROM devices WHERE deviceId = ?').get(imei) as any
@@ -535,7 +617,7 @@ function handleMqttMessage(topic: string, messageBuffer: Buffer) {
           // Lock command confirmation (topics /command -> /ack)
           if (ack.status === 'SUCCESS' || ack.status === 'FAILED' || ack.command) {
             if (ack.status === 'SUCCESS') {
-              const isUnlock = String(ack.command || '').toUpperCase() === 'UNLOCK'
+              const isUnlock = cmdUpper === 'UNLOCK'
               dev.lock.lockStatus = !isUnlock
               dev.lock.lockStatusStr = isUnlock ? 'UNLOCKED' : 'LOCKED'
               if (isUnlock) {
@@ -586,34 +668,7 @@ function handleMqttMessage(topic: string, messageBuffer: Buffer) {
 
         resolveLockAckWaiters(imei, ack)
       } catch (e) {
-        console.error(`[MQTT] Failed to parse ack from ${imei}:`, e)
-      }
-      return
-    }
-
-    // 2b. Status message: soundbox_dev/{imei}/status
-    const statusMatch = topic.match(/^soundbox_dev\/([^/]+)\/status$/)
-    if (statusMatch) {
-      const imei = statusMatch[1]
-      try {
-        const stat = JSON.parse(rawPayload)
-        console.log(`[MQTT SmartLock Status] ${imei}:`, stat)
-        const existingRow = db.prepare('SELECT * FROM devices WHERE deviceId = ?').get(imei) as any
-        if (existingRow) {
-          const dev = JSON.parse(existingRow.data)
-          const isOnline = stat.online === true
-          dev.status = isOnline ? (dev.power?.isLowBattery ? 'warning' : 'online') : 'offline'
-          if (isOnline) {
-            dev.lastSeen = now
-          }
-          db.prepare('UPDATE devices SET status = ?, lastSeen = ?, data = ?, updatedAt = ? WHERE deviceId = ?')
-            .run(dev.status, dev.lastSeen || now, JSON.stringify(dev), now, imei)
-          if (broadcastFn) {
-            broadcastFn('device_update', { deviceId: imei, data: getDevice(imei) ?? dev, timestamp: now })
-          }
-        }
-      } catch (e) {
-        console.error(`[MQTT] Failed to parse status from ${imei}:`, e)
+        console.error(`[MQTT] Failed to parse ack/status from ${imei} (${channel}):`, e)
       }
       return
     }
@@ -623,7 +678,7 @@ function handleMqttMessage(topic: string, messageBuffer: Buffer) {
 }
 
 /**
- * Subscribe to a registered lock's MQTT topics.
+ * Subscribe to a registered lock's MQTT topics (chunked to respect AWS IoT Core's 8-topic SUBSCRIBE limit).
  */
 export function subscribeToDeviceMqtt(imei: string) {
   if (!mqttClient) return
@@ -635,13 +690,16 @@ export function subscribeToDeviceMqtt(imei: string) {
     return
   }
   const topics = deviceTopics(clean)
-  mqttClient.subscribe(topics, { qos: 1 }, (err) => {
-    if (err) {
-      console.error(`[MQTT] Failed to subscribe to ${clean}:`, err)
-    } else {
-      console.log(`[MQTT] Subscribed to ${clean}:`, topics)
-    }
-  })
+  for (let i = 0; i < topics.length; i += 8) {
+    const chunk = topics.slice(i, i + 8)
+    mqttClient.subscribe(chunk, { qos: 1 }, (err) => {
+      if (err) {
+        console.error(`[MQTT] Failed to subscribe to ${clean}:`, err)
+      } else {
+        console.log(`[MQTT] Subscribed to ${clean}:`, chunk)
+      }
+    })
+  }
 }
 
 /**
@@ -656,13 +714,16 @@ export function unsubscribeFromDeviceMqtt(imei: string) {
     return
   }
   const topics = deviceTopics(clean)
-  mqttClient.unsubscribe(topics, (err) => {
-    if (err) {
-      console.error(`[MQTT] Failed to unsubscribe from ${clean}:`, err)
-    } else {
-      console.log(`[MQTT] Unsubscribed from ${clean}:`, topics)
-    }
-  })
+  for (let i = 0; i < topics.length; i += 8) {
+    const chunk = topics.slice(i, i + 8)
+    mqttClient.unsubscribe(chunk, (err) => {
+      if (err) {
+        console.error(`[MQTT] Failed to unsubscribe from ${clean}:`, err)
+      } else {
+        console.log(`[MQTT] Unsubscribed from ${clean}:`, chunk)
+      }
+    })
+  }
 }
 
 /**
@@ -933,6 +994,46 @@ export async function publishGpsCommand(imei: string, command: string): Promise<
       }
     })
   })
+}
+
+/**
+ * Publish OTA / DFOTA downlink payload to device MQTT command and OTA topics (QoS 1, retain: false).
+ */
+export async function publishOtaCommand(
+  deviceId: string,
+  payload: Record<string, any>
+): Promise<{ published: boolean; topics: string[]; error?: string }> {
+  const cleanId = normalizeImei(deviceId)
+  const topics = [
+    `${TOPIC_SOUNDBOX_CMD_PREFIX}${cleanId}/command`,
+    `${TOPIC_SOUNDBOX_CMD_PREFIX}${cleanId}/ota`,
+  ]
+  if (!mqttClient || !mqttClient.connected) {
+    console.warn(`[MQTT OTA] Broker not connected while dispatching to ${cleanId}`)
+    return { published: false, topics, error: 'MQTT broker not connected' }
+  }
+
+  subscribeToDeviceMqtt(cleanId)
+  const jsonPayload = JSON.stringify(payload)
+
+  const results = await Promise.all(
+    topics.map(
+      (topic) =>
+        new Promise<boolean>((resolve) => {
+          mqttClient!.publish(topic, jsonPayload, { qos: 1, retain: false }, (err) => {
+            if (err) {
+              console.error(`[MQTT OTA] Failed to publish to ${topic}:`, err)
+              resolve(false)
+            } else {
+              console.log(`[MQTT OTA] Published to ${topic}: ${jsonPayload}`)
+              resolve(true)
+            }
+          })
+        })
+    )
+  )
+
+  return { published: results.some(Boolean), topics }
 }
 
 /**

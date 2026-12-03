@@ -18,6 +18,7 @@ const routeTitles: Record<string, string> = {
   '/battery-history': 'Battery History',
   '/lock-activity': 'Lock Activity',
   '/alerts': 'Alerts',
+  '/ota': 'OTA Updates',
   '/settings': 'Settings',
 }
 

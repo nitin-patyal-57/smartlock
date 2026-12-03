@@ -70,12 +70,34 @@ export async function initDatabase(): Promise<void> {
       createdAt TEXT DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS ota_jobs (
+      id TEXT PRIMARY KEY,
+      jobId TEXT NOT NULL,
+      deviceId TEXT NOT NULL,
+      otaType TEXT NOT NULL,
+      urlAddress TEXT NOT NULL,
+      fileSha256 TEXT,
+      version TEXT NOT NULL,
+      appVersion TEXT,
+      sdkVersion TEXT,
+      payload TEXT NOT NULL,
+      status TEXT NOT NULL,
+      sentAt TEXT NOT NULL,
+      ackedAt TEXT,
+      ackPayload TEXT,
+      ackHistory TEXT,
+      createdAt TEXT DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_history_device ON device_history(deviceId);
     CREATE INDEX IF NOT EXISTS idx_history_timestamp ON device_history(timestamp);
     CREATE INDEX IF NOT EXISTS idx_alerts_device ON alerts(deviceId);
     CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts(severity);
     CREATE INDEX IF NOT EXISTS idx_activity_device ON activity(deviceId);
     CREATE INDEX IF NOT EXISTS idx_activity_timestamp ON activity(timestamp);
+    CREATE INDEX IF NOT EXISTS idx_ota_sent_at ON ota_jobs(sentAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_ota_device ON ota_jobs(deviceId);
+    CREATE INDEX IF NOT EXISTS idx_ota_job ON ota_jobs(jobId);
   `)
 
   // Migration: clean up any legacy SmartLock-<last4> device names to IMEI

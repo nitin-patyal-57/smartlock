@@ -54,6 +54,7 @@ class RealtimeService {
   private reqSeq = 0
   private pending = new Map<string, PendingRequest>()
   private listeners = new Set<() => void>()
+  private eventListeners = new Map<string, Set<(data: any) => void>>()
   private state: RealtimeState = {
     connected: false,
     synced: false,
@@ -75,6 +76,18 @@ class RealtimeService {
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
+    }
+  }
+
+  onEvent(event: string, listener: (data: any) => void): () => void {
+    let set = this.eventListeners.get(event)
+    if (!set) {
+      set = new Set()
+      this.eventListeners.set(event, set)
+    }
+    set.add(listener)
+    return () => {
+      set?.delete(listener)
     }
   }
 
@@ -199,6 +212,17 @@ class RealtimeService {
   // ---- server events -------------------------------------------------------
 
   private handleEvent(event: string, data: any) {
+    const evtHandlers = this.eventListeners.get(event)
+    if (evtHandlers) {
+      evtHandlers.forEach((cb) => {
+        try {
+          cb(data)
+        } catch (err) {
+          console.error(`[WS] Event listener error for ${event}:`, err)
+        }
+      })
+    }
+
     switch (event) {
       case 'response': {
         const p = this.pending.get(data?.reqId)

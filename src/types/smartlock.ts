@@ -243,3 +243,48 @@ export interface ActivityEvent {
   timestamp: string;
   metadata?: Record<string, string | number | boolean>;
 }
+
+export type OtaType = 'APP_OTA' | 'DF_OTA';
+
+export type OtaJobStatus =
+  | 'pending'
+  | 'sent'
+  | 'acknowledged'
+  | 'in_progress'
+  | 'succeeded'
+  | 'failed';
+
+export interface OtaAckHistoryEntry {
+  status: string;
+  timestamp: string;
+  payload: any;
+}
+
+export interface OtaDeployParams {
+  deviceIds: string[];
+  otaType: OtaType;
+  jobId?: string;
+  urlAddress: string;
+  fileSha256?: string;
+  version: string;
+  appVersion?: string;
+  sdkVersion?: string;
+}
+
+export interface OtaJobRecord {
+  id: string;
+  jobId: string;
+  deviceId: string;
+  otaType: OtaType;
+  urlAddress: string;
+  fileSha256?: string;
+  version: string;
+  appVersion?: string;
+  sdkVersion?: string;
+  payload: Record<string, any>;
+  status: OtaJobStatus;
+  sentAt: string;
+  ackedAt?: string;
+  ackPayload?: any;
+  ackHistory?: OtaAckHistoryEntry[];
+}
