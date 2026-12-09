@@ -22,7 +22,8 @@ import {
 import { MapLayerSwitcher } from '@/components/map/MapLayerSwitcher'
 
 /**
- * Controller to smoothly pan the map when following a moving device or centering.
+ * Controller to smoothly pan the map when following a moving device or centering
+ * without resetting the user's zoom level or interrupting active zoom/drag gestures.
  */
 function MapFollowController({
   targetPos,
@@ -32,20 +33,46 @@ function MapFollowController({
   isFollowing: boolean
 }) {
   const map = useMap()
+  const lat = targetPos ? targetPos[0] : 0
+  const lng = targetPos ? targetPos[1] : 0
   const lastPosRef = useRef<[number, number] | null>(null)
+  const wasFollowingRef = useRef<boolean>(isFollowing)
+  const isInteractingRef = useRef<boolean>(false)
 
   useEffect(() => {
-    if (!targetPos) return
-    const [lat, lng] = targetPos
+    const onStart = () => {
+      isInteractingRef.current = true
+    }
+    const onEnd = () => {
+      isInteractingRef.current = false
+    }
+    map.on('zoomstart dragstart', onStart)
+    map.on('zoomend dragend', onEnd)
+    return () => {
+      map.off('zoomstart dragstart', onStart)
+      map.off('zoomend dragend', onEnd)
+    }
+  }, [map])
+
+  useEffect(() => {
     if (lat === 0 && lng === 0) return
 
-    if (isFollowing) {
-      map.panTo(targetPos, { animate: true, duration: 0.8 })
-    } else if (!lastPosRef.current) {
-      map.setView(targetPos, 14, { animate: true })
+    const prev = lastPosRef.current
+    const posChanged = !prev || prev[0] !== lat || prev[1] !== lng
+    const followJustEnabled = isFollowing && !wasFollowingRef.current
+    wasFollowingRef.current = isFollowing
+
+    if (!prev && !isFollowing) {
+      map.setView([lat, lng], 14, { animate: true })
+      lastPosRef.current = [lat, lng]
+      return
     }
-    lastPosRef.current = targetPos
-  }, [targetPos, isFollowing, map])
+
+    if (isFollowing && (posChanged || followJustEnabled) && !isInteractingRef.current) {
+      map.panTo([lat, lng], { animate: true, duration: 0.5 })
+    }
+    lastPosRef.current = [lat, lng]
+  }, [lat, lng, isFollowing, map])
 
   return null
 }
@@ -220,19 +247,20 @@ export default function LiveMapPage() {
     return devices.find((d) => d.deviceId === selectedDeviceId) || validGpsDevices[0]
   }, [devices, selectedDeviceId, validGpsDevices])
 
+  const activeLat = activeDevice?.gps?.latitude ?? 0
+  const activeLng = activeDevice?.gps?.longitude ?? 0
   const activePos = useMemo<[number, number] | null>(() => {
-    if (activeDevice && activeDevice.gps.latitude !== 0 && activeDevice.gps.longitude !== 0) {
-      return [activeDevice.gps.latitude, activeDevice.gps.longitude]
+    if (activeLat !== 0 && activeLng !== 0) {
+      return [activeLat, activeLng]
     }
     return null
-  }, [activeDevice])
+  }, [activeLat, activeLng])
 
-  const initialCenter = useMemo<[number, number]>(() => {
-    if (validGpsDevices.length > 0) {
-      return [validGpsDevices[0].gps.latitude, validGpsDevices[0].gps.longitude]
-    }
-    return [30.704649, 76.717873] // Default Mohali / Punjab
-  }, [validGpsDevices])
+  const [initialCenter] = useState<[number, number]>(() =>
+    validGpsDevices.length > 0
+      ? [validGpsDevices[0].gps.latitude, validGpsDevices[0].gps.longitude]
+      : [30.704649, 76.717873]
+  )
 
   const activeLayerConfig = MAP_LAYERS[currentLayer] || MAP_LAYERS['google-streets']
 

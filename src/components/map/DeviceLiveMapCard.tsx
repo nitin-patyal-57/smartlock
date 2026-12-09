@@ -21,7 +21,8 @@ interface DeviceLiveMapCardProps {
 }
 
 /**
- * Controller to smoothly pan the map when following the moving device.
+ * Controller to smoothly pan the map when following the moving device
+ * without resetting the user's zoom level or interrupting active zoom/drag gestures.
  */
 function MapFollowController({
   targetPos,
@@ -31,18 +32,46 @@ function MapFollowController({
   isFollowing: boolean
 }) {
   const map = useMap()
+  const lat = targetPos[0]
+  const lng = targetPos[1]
   const lastPosRef = useRef<[number, number] | null>(null)
+  const wasFollowingRef = useRef<boolean>(isFollowing)
+  const isInteractingRef = useRef<boolean>(false)
 
   useEffect(() => {
-    if (!targetPos || (targetPos[0] === 0 && targetPos[1] === 0)) return
-
-    if (!lastPosRef.current) {
-      map.setView(targetPos, 16, { animate: true })
-    } else if (isFollowing) {
-      map.panTo(targetPos, { animate: true, duration: 0.8 })
+    const onStart = () => {
+      isInteractingRef.current = true
     }
-    lastPosRef.current = targetPos
-  }, [targetPos, isFollowing, map])
+    const onEnd = () => {
+      isInteractingRef.current = false
+    }
+    map.on('zoomstart dragstart', onStart)
+    map.on('zoomend dragend', onEnd)
+    return () => {
+      map.off('zoomstart dragstart', onStart)
+      map.off('zoomend dragend', onEnd)
+    }
+  }, [map])
+
+  useEffect(() => {
+    if (lat === 0 && lng === 0) return
+
+    const prev = lastPosRef.current
+    const posChanged = !prev || prev[0] !== lat || prev[1] !== lng
+    const followJustEnabled = isFollowing && !wasFollowingRef.current
+    wasFollowingRef.current = isFollowing
+
+    if (!prev) {
+      map.setView([lat, lng], 16, { animate: false })
+      lastPosRef.current = [lat, lng]
+      return
+    }
+
+    if (isFollowing && (posChanged || followJustEnabled) && !isInteractingRef.current) {
+      map.panTo([lat, lng], { animate: true, duration: 0.5 })
+    }
+    lastPosRef.current = [lat, lng]
+  }, [lat, lng, isFollowing, map])
 
   return null
 }
@@ -65,6 +94,9 @@ export function DeviceLiveMapCard({ device, height = 'h-[440px]' }: DeviceLiveMa
       ? [device.gps.latitude, device.gps.longitude]
       : [30.657035, 76.729596]
   }, [hasGps, device.gps?.latitude, device.gps?.longitude])
+
+  // Keep MapContainer initial center stable so live GPS updates never reset zoom
+  const [initialCenter] = useState<[number, number]>(() => pos)
 
   // Real-time motion detection from authentic hardware metrics
   const isOnline = isDeviceOnline(device)
@@ -230,8 +262,8 @@ export function DeviceLiveMapCard({ device, height = 'h-[440px]' }: DeviceLiveMa
 
       {/* Main Google Maps Leaflet Canvas */}
       <MapContainer
-        key={`${pos[0]}-${pos[1]}`}
-        center={pos}
+        key={device.deviceId}
+        center={initialCenter}
         zoom={16}
         style={{ height: '100%', width: '100%' }}
         className="z-0"
