@@ -767,7 +767,7 @@ export default function DeviceDetailPage() {
 
       {/* PIN Verification Modal */}
       {isPinModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
+        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
           <div className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <button
               onClick={() => {
@@ -849,12 +849,19 @@ export default function DeviceDetailPage() {
                 </label>
                 <div className="relative">
                   <input
-                    type={showPin ? 'text' : 'password'}
+                    type="text"
+                    name="smartlock-pin-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-form-type="other"
                     value={pin}
                     onChange={(e) => setPin(e.target.value)}
                     placeholder="Enter 4-digit PIN (e.g. 1234)"
                     autoFocus
                     disabled={submittingPin}
+                    style={!showPin ? ({ WebkitTextSecurity: 'disc' } as React.CSSProperties) : undefined}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 pr-10 text-sm font-mono tracking-widest text-slate-900 placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:border-primary-500 focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-100 dark:focus:bg-slate-800"
                   />
                   <button

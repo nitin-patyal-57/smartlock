@@ -1093,7 +1093,7 @@ export default function OtaUpdatesPage() {
 
       {/* ACK Payload & Progression Timeline Modal */}
       {selectedAckJob && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
+        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
           <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1629] p-6 shadow-2xl text-slate-900 dark:text-slate-100">
             <button
               type="button"

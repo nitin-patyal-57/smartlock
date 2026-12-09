@@ -147,7 +147,7 @@ export function DeviceLiveMapCard({ device, height = 'h-[440px]' }: DeviceLiveMa
   }
 
   return (
-    <div className={`relative ${height} w-full overflow-hidden rounded-2xl border border-slate-200 shadow-xl dark:border-slate-800`}>
+    <div className={`relative isolate ${height} w-full overflow-hidden rounded-2xl border border-slate-200 shadow-xl dark:border-slate-800`}>
       {/* Top Floating Controls Bar */}
       <div className="absolute top-3 left-3 right-3 z-[1000] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         {/* Left: Dynamic Real-Time Moving vs Stationary Status Pill */}

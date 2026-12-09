@@ -11,7 +11,7 @@ export default function OfflineDeviceModal({ device, onClose }: OfflineDeviceMod
   if (!device) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in">
       <div className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white dark:border-rose-500/30 dark:bg-[#0d1629] p-6 md:p-7 shadow-2xl dark:shadow-rose-950/50 text-slate-900 dark:text-slate-100 ring-1 ring-slate-900/5 dark:ring-rose-500/20">
         {/* Close Button */}
         <button

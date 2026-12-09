@@ -211,7 +211,7 @@ export default function LocationHistoryPage() {
           </div>
 
           {showRoute && (
-            <Card padding="none" className="relative overflow-hidden">
+            <Card padding="none" className="relative isolate overflow-hidden">
               <div className="absolute top-3 right-3 z-[1000]">
                 <MapLayerSwitcher currentLayer={currentLayer} onLayerChange={setCurrentLayer} />
               </div>

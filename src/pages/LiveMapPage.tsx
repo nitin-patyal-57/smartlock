@@ -267,7 +267,7 @@ export default function LiveMapPage() {
   if (loading) return <LoadingSpinner message="Connecting to live GPS map..." />
 
   return (
-    <div className="relative h-[calc(100vh-170px)] w-full overflow-hidden rounded-2xl shadow-xl">
+    <div className="relative isolate h-[calc(100vh-170px)] w-full overflow-hidden rounded-2xl shadow-xl">
       {/* Top Floating Controls Bar */}
       <div className="absolute top-4 left-4 right-4 z-[1000] flex flex-wrap items-center justify-between gap-3 pointer-events-none">
         {/* Left: Device Filter Chips & Stats */}
